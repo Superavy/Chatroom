@@ -1,0 +1,1547 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>NexusP2P — Serverless Peer-to-Peer Chat</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- PeerJS via CDN -->
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        slate: {
+                            850: '#151e32',
+                            950: '#0a0f1d',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Custom sleek scrollbar for dark mode */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(15, 23, 42, 0.4);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(71, 85, 105, 0.6);
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(99, 102, 241, 0.8);
+        }
+        /* Smooth slide animations */
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(6px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-msg {
+            animation: fadeIn 0.2s ease-out forwards;
+        }
+        /* Prevent pull-to-refresh on mobile while keeping scroll smooth */
+        body {
+            overscroll-behavior-y: none;
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 font-sans antialiased selection:bg-indigo-500 selection:text-white min-h-screen flex flex-col">
+
+    <!-- Toast Notification Container -->
+    <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 pointer-events-none max-w-xs w-full px-4 sm:px-0"></div>
+
+    <!-- =====================================================================
+         1. ENTRY / PROFILE SETUP & ROOM LOBBY SCREEN
+    ====================================================================== -->
+    <main id="setup-screen" class="flex-1 flex items-center justify-center p-4 sm:p-6">
+        <div class="w-full max-w-4xl bg-slate-900/90 backdrop-blur-xl border border-slate-800 rounded-2xl shadow-2xl overflow-hidden">
+            <!-- Top Accent Bar -->
+            <div class="h-1.5 w-full bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500"></div>
+
+            <div class="p-6 sm:p-8">
+                <!-- App Branding -->
+                <div class="flex items-center justify-between gap-3 mb-6">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl bg-indigo-600/20 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
+                            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"></path>
+                            </svg>
+                        </div>
+                        <div>
+                            <h1 class="text-xl font-bold tracking-tight text-white">NexusP2P Chat</h1>
+                            <p class="text-xs text-slate-400">Direct WebRTC Serverless Rooms</p>
+                        </div>
+                    </div>
+                    <span class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-950 border border-slate-800 text-xs text-slate-300">
+                        <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                        P2P Mesh Active
+                    </span>
+                </div>
+
+                <!-- Invite Banner (Shown automatically when URL has ?room= or #room) -->
+                <div id="invite-detected-banner" class="hidden mb-5 p-3.5 rounded-xl bg-indigo-950/60 border border-indigo-500/40 flex items-start gap-3">
+                    <div class="text-indigo-400 mt-0.5 shrink-0">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"></path>
+                        </svg>
+                    </div>
+                    <div class="flex-1 min-w-0">
+                        <p class="text-xs font-semibold text-indigo-300 uppercase tracking-wider">Invite Link Detected</p>
+                        <p class="text-sm text-slate-300 mt-0.5 truncate">Room: <span id="detected-room-label" class="font-mono font-bold text-white"></span></p>
+                        <p class="text-xs text-slate-400 mt-1">Complete your profile and click Join Invited Room, or pick any public room below.</p>
+                    </div>
+                    <button type="button" id="clear-invite-btn" class="text-xs text-slate-400 hover:text-white underline shrink-0">Clear</button>
+                </div>
+
+                <!-- Validation Error Alert Box -->
+                <div id="setup-error-box" class="hidden mb-5 p-3.5 rounded-xl bg-rose-950/70 border border-rose-500/50 text-rose-200 text-sm flex items-center gap-2.5">
+                    <svg class="w-5 h-5 text-rose-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                    </svg>
+                    <span id="setup-error-text">Please fill out all required fields.</span>
+                </div>
+
+                <!-- Two-Column Responsive Grid: Left = Profile Form, Right = Room List Lobby -->
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8">
+                    
+                    <!-- Left Column: Profile Setup (5 cols on lg) -->
+                    <form id="profile-form" class="lg:col-span-5 space-y-5" onsubmit="return false;">
+                        <div class="pb-2 border-b border-slate-800/80">
+                            <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-300">1. Your Identity</h2>
+                        </div>
+
+                        <!-- Nickname Input -->
+                        <div>
+                            <label for="nickname-input" class="block text-sm font-medium text-slate-300 mb-1.5">
+                                Nickname <span class="text-rose-400">*</span>
+                            </label>
+                            <input 
+                                type="text" 
+                                id="nickname-input" 
+                                maxlength="24"
+                                placeholder="Enter your display name..." 
+                                autocomplete="off"
+                                class="w-full px-4 py-3 rounded-xl bg-slate-950 border border-slate-800 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
+                            >
+                        </div>
+
+                        <!-- Gender Selection Pills (M / F) -->
+                        <div>
+                            <label class="block text-sm font-medium text-slate-300 mb-1.5">
+                                Gender Badge <span class="text-rose-400">*</span>
+                            </label>
+                            <div class="grid grid-cols-2 gap-3">
+                                <!-- Male (M) Option -->
+                                <label class="cursor-pointer">
+                                    <input type="radio" name="gender" value="M" class="peer sr-only" checked>
+                                    <div class="flex items-center justify-center gap-2.5 p-3 rounded-xl bg-slate-950 border border-slate-800 text-slate-400 peer-checked:bg-sky-950/60 peer-checked:border-sky-500 peer-checked:text-white transition select-none">
+                                        <span class="inline-flex items-center justify-center w-6 h-6 rounded-md bg-sky-500/20 text-sky-400 font-bold text-xs border border-sky-500/40">M</span>
+                                        <span class="font-medium text-sm">Male</span>
+                                    </div>
+                                </label>
+
+                                <!-- Female (F) Option -->
+                                <label class="cursor-pointer">
+                                    <input type="radio" name="gender" value="F" class="peer sr-only">
+                                    <div class="flex items-center justify-center gap-2.5 p-3 rounded-xl bg-slate-950 border border-slate-800 text-slate-400 peer-checked:bg-pink-950/60 peer-checked:border-pink-500 peer-checked:text-white transition select-none">
+                                        <span class="inline-flex items-center justify-center w-6 h-6 rounded-md bg-pink-500/20 text-pink-400 font-bold text-xs border border-pink-500/40">F</span>
+                                        <span class="font-medium text-sm">Female</span>
+                                    </div>
+                                </label>
+                            </div>
+                        </div>
+
+                        <!-- Mandatory 18+ Age Verification -->
+                        <div class="pt-1">
+                            <label class="flex items-start gap-3 cursor-pointer group select-none p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 hover:border-slate-700 transition">
+                                <input 
+                                    type="checkbox" 
+                                    id="age-verify-checkbox" 
+                                    class="mt-0.5 w-5 h-5 rounded border-slate-700 bg-slate-900 text-indigo-600 focus:ring-indigo-500 focus:ring-offset-slate-900 cursor-pointer"
+                                >
+                                <span class="text-sm text-slate-300 group-hover:text-white leading-snug">
+                                    I confirm that I am <strong class="text-white">18 years of age or older</strong>.
+                                </span>
+                            </label>
+                        </div>
+
+                        <!-- Primary Action: Join Detected Invite -->
+                        <div id="invite-action-area" class="hidden pt-1">
+                            <button 
+                                type="button" 
+                                id="join-invited-room-btn"
+                                class="w-full py-3.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 text-white font-semibold shadow-lg shadow-indigo-600/25 transition flex items-center justify-center gap-2 cursor-pointer"
+                            >
+                                <span>Join Invited Room</span>
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"></path>
+                                </svg>
+                            </button>
+                        </div>
+                    </form>
+
+                    <!-- Right Column: Public Room List & Custom Room (7 cols on lg) -->
+                    <div class="lg:col-span-7 flex flex-col justify-between space-y-5">
+                        <div>
+                            <div class="flex items-center justify-between pb-2 mb-3 border-b border-slate-800/80">
+                                <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-300">2. Choose a Room to Enter</h2>
+                                <span class="text-xs text-slate-400">1-Click Auto Host/Join</span>
+                            </div>
+
+                            <!-- Preset Public Room Cards Grid -->
+                            <div id="preset-rooms-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <!-- Populated dynamically via JS from PRESET_ROOMS -->
+                            </div>
+                        </div>
+
+                        <!-- Custom / Private Room Section -->
+                        <div class="p-4 rounded-xl bg-slate-950/80 border border-slate-800/90 space-y-3">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Custom / Private Room</span>
+                                <button 
+                                    type="button" 
+                                    id="create-room-btn"
+                                    class="text-xs font-semibold text-indigo-400 hover:text-indigo-300 flex items-center gap-1 cursor-pointer"
+                                >
+                                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
+                                    </svg>
+                                    <span>Create Random Private Room</span>
+                                </button>
+                            </div>
+
+                            <div class="flex gap-2">
+                                <input 
+                                    type="text" 
+                                    id="room-code-input" 
+                                    placeholder="Enter custom code or paste invite link..." 
+                                    autocomplete="off"
+                                    class="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-800 text-white placeholder-slate-500 font-mono text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 transition"
+                                >
+                                <button 
+                                    type="button" 
+                                    id="join-room-btn"
+                                    class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 active:bg-slate-600 text-white font-semibold text-sm border border-slate-700 transition shrink-0 cursor-pointer"
+                                >
+                                    Enter
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Connection Loading Indicator -->
+                <div id="connecting-overlay" class="hidden mt-6 p-4 rounded-xl bg-slate-950 border border-indigo-500/30 flex items-center justify-center gap-3 text-indigo-300 text-sm">
+                    <svg class="animate-spin h-5 w-5 text-indigo-400" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                    </svg>
+                    <span id="connecting-status-text">Initializing PeerJS node...</span>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- =====================================================================
+         2. ACTIVE CHAT ROOM INTERFACE
+    ====================================================================== -->
+    <div id="chat-screen" class="hidden flex-1 flex flex-col h-[100dvh] max-h-[100dvh] overflow-hidden">
+        
+        <!-- Top Header Bar -->
+        <header class="bg-slate-900 border-b border-slate-800 px-3 sm:px-6 py-3 flex items-center justify-between gap-2 shrink-0 z-20">
+            <!-- Left: Room Switcher Dropdown & Status -->
+            <div class="flex items-center gap-2 sm:gap-3 min-w-0">
+                <div class="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-800 min-w-0">
+                    <span id="connection-dot" class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
+                    <label for="header-room-switcher" class="sr-only">Switch Room</label>
+                    <select 
+                        id="header-room-switcher" 
+                        title="Switch Active Room"
+                        class="bg-transparent text-xs sm:text-sm font-bold text-white focus:outline-none cursor-pointer truncate max-w-[140px] sm:max-w-[220px]"
+                    >
+                        <!-- Options populated dynamically -->
+                    </select>
+                </div>
+
+                <!-- Role Badge (Host / Guest) -->
+                <span id="header-role-badge" class="hidden md:inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-medium bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 shrink-0">
+                    Host
+                </span>
+            </div>
+
+            <!-- Right: Actions (Copy Invite, Toggle Users Drawer on Mobile, Leave) -->
+            <div class="flex items-center gap-2 shrink-0">
+                <!-- Copy Room Invite Link Button -->
+                <button 
+                    type="button" 
+                    id="copy-link-btn"
+                    title="Copy Shareable Room Link"
+                    class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 hover:text-white border border-indigo-500/30 text-xs sm:text-sm font-medium transition cursor-pointer"
+                >
+                    <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3"></path>
+                    </svg>
+                    <span class="hidden sm:inline">Copy Invite Link</span>
+                    <span class="sm:hidden">Invite</span>
+                </button>
+
+                <!-- Mobile Users Drawer Toggle Button -->
+                <button 
+                    type="button" 
+                    id="toggle-users-btn"
+                    class="lg:hidden flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs sm:text-sm font-medium transition cursor-pointer"
+                >
+                    <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"></path>
+                    </svg>
+                    <span id="mobile-user-count">1</span>
+                </button>
+
+                <!-- Leave Room Button -->
+                <button 
+                    type="button" 
+                    id="leave-room-btn"
+                    class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 hover:text-rose-200 border border-rose-500/30 text-xs sm:text-sm font-medium transition cursor-pointer"
+                >
+                    <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path>
+                    </svg>
+                    <span class="hidden sm:inline">Leave</span>
+                </button>
+            </div>
+        </header>
+
+        <!-- Main Workspace: Message Feed + Online Users Sidebar -->
+        <div class="flex-1 flex overflow-hidden relative">
+            
+            <!-- Left/Center: Chat Feed & Input -->
+            <div class="flex-1 flex flex-col min-w-0 bg-slate-950">
+                
+                <!-- Scrollable Messages Container -->
+                <div id="messages-container" class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+                    <!-- Welcome System Notice -->
+                    <div class="flex justify-center">
+                        <div class="px-4 py-2 rounded-full bg-slate-900/90 border border-slate-800 text-xs text-slate-400 text-center max-w-md">
+                            End-to-end WebRTC peer-to-peer session active. Share the invite link to bring others in.
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Message Input Footer -->
+                <div class="p-3 sm:p-4 bg-slate-900/90 border-t border-slate-800 shrink-0">
+                    <form id="message-form" class="max-w-4xl mx-auto flex items-center gap-2 sm:gap-3">
+                        <input 
+                            type="text" 
+                            id="message-input" 
+                            maxlength="1000"
+                            placeholder="Write a message..." 
+                            autocomplete="off"
+                            class="flex-1 min-w-0 px-4 py-3 rounded-xl bg-slate-950 border border-slate-800 text-white placeholder-slate-500 text-sm sm:text-base focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
+                        >
+                        <button 
+                            type="submit" 
+                            id="send-msg-btn"
+                            class="px-4 sm:px-5 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 text-white font-semibold text-sm flex items-center gap-2 shadow-lg shadow-indigo-600/20 transition shrink-0 cursor-pointer"
+                        >
+                            <span class="hidden sm:inline">Send</span>
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"></path>
+                            </svg>
+                        </button>
+                    </form>
+                </div>
+            </div>
+
+            <!-- Mobile Backdrop for Sidebar Drawer -->
+            <div id="sidebar-backdrop" class="hidden fixed inset-0 bg-slate-950/70 backdrop-blur-xs z-30 lg:hidden"></div>
+
+            <!-- Right: Online Users Sidebar (Collapsible Drawer on Mobile, Fixed Sidebar on Desktop) -->
+            <aside id="users-sidebar" class="fixed lg:static inset-y-0 right-0 z-40 w-72 bg-slate-900 border-l border-slate-800 flex flex-col transform translate-x-full lg:translate-x-0 transition-transform duration-200 ease-in-out">
+                <!-- Sidebar Header -->
+                <div class="p-4 border-b border-slate-800 flex items-center justify-between">
+                    <div class="flex items-center gap-2">
+                        <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                        <h2 class="font-semibold text-sm text-white">Online Users</h2>
+                        <span id="desktop-user-count" class="px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-300">1</span>
+                    </div>
+                    <button type="button" id="close-sidebar-btn" class="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                        </svg>
+                    </button>
+                </div>
+
+                <!-- Users List -->
+                <div id="users-list" class="flex-1 overflow-y-auto p-3 space-y-2">
+                    <!-- Populated dynamically via JS -->
+                </div>
+
+                <!-- Quick Room Hopper inside Sidebar -->
+                <div class="p-3 border-t border-slate-800 bg-slate-950/30">
+                    <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2 px-1">Public Rooms</p>
+                    <div id="sidebar-room-list" class="space-y-1">
+                        <!-- Populated dynamically via JS -->
+                    </div>
+                </div>
+
+                <!-- Sidebar Footer Info -->
+                <div class="p-3.5 border-t border-slate-800 bg-slate-950/50 text-xs text-slate-400">
+                    <div class="flex items-center justify-between">
+                        <span>18+ Verified Session</span>
+                        <span class="text-emerald-400 font-medium">P2P Active</span>
+                    </div>
+                </div>
+            </aside>
+
+        </div>
+    </div>
+
+    <!-- =====================================================================
+         APPLICATION LOGIC (PeerJS Auto-Election Host-Relay Mesh & UI State)
+    ====================================================================== -->
+    <script>
+        /**
+         * NexusP2P Serverless Chat Application with Public Room List
+         * Architecture:
+         * - Shared preset rooms use deterministic PeerJS IDs (e.g., "superavy-chat-general").
+         * - When entering a shared room, the client tries to join as Guest first; if no host
+         *   currently owns that PeerJS ID ("peer-unavailable"), it automatically claims that ID
+         *   as the new Host.
+         * - If a Host disconnects while Guests are inside a shared room, Guests automatically
+         *   run a staggered re-election so the room stays alive seamlessly.
+         */
+
+        const PRESET_ROOMS = [
+            {
+                id: 'superavy-chat-general',
+                name: 'General Lounge',
+                tag: 'Main Lobby',
+                description: 'Open hangout for everyone online right now.',
+                accent: 'indigo'
+            },
+            {
+                id: 'superavy-chat-games',
+                name: 'Superavy Games Lobby',
+                tag: 'Gaming',
+                description: 'Find teammates, discuss builds, and party up.',
+                accent: 'emerald'
+            },
+            {
+                id: 'superavy-chat-plus',
+                name: 'Superavy+ Hangout',
+                tag: 'VIP / Chill',
+                description: 'Laid-back late-day conversations and media talk.',
+                accent: 'purple'
+            },
+            {
+                id: 'superavy-chat-afterhours',
+                name: 'After Hours 18+',
+                tag: '18+ Social',
+                description: 'Verified adults-only social lounge & night chat.',
+                accent: 'pink'
+            }
+        ];
+
+        // --- Application State ---
+        const state = {
+            peer: null,
+            myId: null,
+            nickname: '',
+            gender: 'M', // 'M' or 'F'
+            isHost: false,
+            roomId: '',
+            isPresetRoom: false,
+            hostConnection: null,        // Used if Guest: DataConnection to Host
+            guestConnections: new Map(), // Used if Host: Map<peerId, DataConnection>
+            users: new Map(),            // Map<peerId, { id, nickname, gender, isHost }>
+            detectedInviteRoomId: null,
+            isSwitchingRoom: false
+        };
+
+        // --- DOM Elements ---
+        const els = {
+            setupScreen: document.getElementById('setup-screen'),
+            chatScreen: document.getElementById('chat-screen'),
+            inviteBanner: document.getElementById('invite-detected-banner'),
+            detectedRoomLabel: document.getElementById('detected-room-label'),
+            clearInviteBtn: document.getElementById('clear-invite-btn'),
+            setupErrorBox: document.getElementById('setup-error-box'),
+            setupErrorText: document.getElementById('setup-error-text'),
+            nicknameInput: document.getElementById('nickname-input'),
+            ageCheckbox: document.getElementById('age-verify-checkbox'),
+            inviteActionArea: document.getElementById('invite-action-area'),
+            joinInvitedRoomBtn: document.getElementById('join-invited-room-btn'),
+            presetRoomsGrid: document.getElementById('preset-rooms-grid'),
+            createRoomBtn: document.getElementById('create-room-btn'),
+            roomCodeInput: document.getElementById('room-code-input'),
+            joinRoomBtn: document.getElementById('join-room-btn'),
+            connectingOverlay: document.getElementById('connecting-overlay'),
+            connectingStatusText: document.getElementById('connecting-status-text'),
+
+            // Chat Screen Elements
+            connectionDot: document.getElementById('connection-dot'),
+            headerRoomSwitcher: document.getElementById('header-room-switcher'),
+            headerRoleBadge: document.getElementById('header-role-badge'),
+            copyLinkBtn: document.getElementById('copy-link-btn'),
+            toggleUsersBtn: document.getElementById('toggle-users-btn'),
+            mobileUserCount: document.getElementById('mobile-user-count'),
+            desktopUserCount: document.getElementById('desktop-user-count'),
+            leaveRoomBtn: document.getElementById('leave-room-btn'),
+            messagesContainer: document.getElementById('messages-container'),
+            messageForm: document.getElementById('message-form'),
+            messageInput: document.getElementById('message-input'),
+            usersSidebar: document.getElementById('users-sidebar'),
+            sidebarBackdrop: document.getElementById('sidebar-backdrop'),
+            closeSidebarBtn: document.getElementById('close-sidebar-btn'),
+            usersList: document.getElementById('users-list'),
+            sidebarRoomList: document.getElementById('sidebar-room-list'),
+            toastContainer: document.getElementById('toast-container')
+        };
+
+        // --- Utility Functions ---
+
+        /**
+         * Escapes HTML characters to prevent XSS injection in nicknames and chat messages.
+         */
+        function escapeHTML(str) {
+            if (typeof str !== 'string') return '';
+            const div = document.createElement('div');
+            div.textContent = str;
+            return div.innerHTML;
+        }
+
+        /**
+         * Generates a clean, readable private Room ID (e.g., "room-7k9p2x")
+         */
+        function generateRoomId() {
+            const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
+            let code = '';
+            for (let i = 0; i < 6; i++) {
+                code += chars.charAt(Math.floor(Math.random() * chars.length));
+            }
+            return `room-${code}`;
+        }
+
+        /**
+         * Finds preset room metadata by ID if it exists.
+         */
+        function getPresetRoomById(roomId) {
+            return PRESET_ROOMS.find(r => r.id === roomId) || null;
+        }
+
+        /**
+         * Returns a friendly display label for any room ID.
+         */
+        function getRoomDisplayName(roomId) {
+            const preset = getPresetRoomById(roomId);
+            return preset ? preset.name : roomId;
+        }
+
+        /**
+         * Extracts room ID from either a full URL or raw room code string.
+         */
+        function extractRoomId(input) {
+            const trimmed = input.trim();
+            if (!trimmed) return '';
+            try {
+                if (trimmed.includes('://') || trimmed.includes('?room=') || trimmed.includes('#')) {
+                    const urlObj = new URL(trimmed.startsWith('http') ? trimmed : `https://example.com/${trimmed.replace(/^\/+/, '')}`);
+                    const queryRoom = urlObj.searchParams.get('room');
+                    if (queryRoom) return queryRoom.trim();
+                    if (urlObj.hash && urlObj.hash.length > 1) {
+                        return urlObj.hash.replace(/^#/, '').replace(/^room=/, '').trim();
+                    }
+                }
+            } catch (e) {
+                // Fallback to regex extraction if malformed URL
+            }
+            const match = trimmed.match(/(?:room=|#)([a-zA-Z0-9_-]+)/);
+            if (match && match[1]) return match[1];
+            return trimmed;
+        }
+
+        /**
+         * Builds the full shareable URL for the current room.
+         */
+        function getShareableRoomUrl(roomId) {
+            const url = new URL(window.location.href);
+            url.searchParams.set('room', roomId);
+            url.hash = '';
+            return url.toString();
+        }
+
+        /**
+         * Displays a non-intrusive toast notification.
+         */
+        function showToast(message, type = 'info') {
+            const toast = document.createElement('div');
+            const colors = {
+                info: 'bg-slate-800 border-slate-700 text-slate-100',
+                success: 'bg-emerald-950/90 border-emerald-500/40 text-emerald-200',
+                error: 'bg-rose-950/90 border-rose-500/40 text-rose-200'
+            };
+            toast.className = `pointer-events-auto px-4 py-3 rounded-xl border shadow-xl text-sm font-medium flex items-center gap-2.5 animate-msg ${colors[type] || colors.info}`;
+            toast.innerHTML = `<span>${escapeHTML(message)}</span>`;
+            els.toastContainer.appendChild(toast);
+
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateY(-6px)';
+                toast.style.transition = 'all 0.2s ease';
+                setTimeout(() => toast.remove(), 220);
+            }, 3200);
+        }
+
+        /**
+         * Copies text to clipboard safely using execCommand fallback for iFrame/mobile compatibility.
+         */
+        function copyToClipboard(text) {
+            const textArea = document.createElement('textarea');
+            textArea.value = text;
+            textArea.style.position = 'fixed';
+            textArea.style.left = '-9999px';
+            textArea.style.top = '0';
+            document.body.appendChild(textArea);
+            textArea.focus();
+            textArea.select();
+            try {
+                const successful = document.execCommand('copy');
+                if (successful) {
+                    showToast('Invite link copied to clipboard!', 'success');
+                } else {
+                    showToast('Unable to copy link automatically.', 'error');
+                }
+            } catch (err) {
+                showToast('Clipboard copy failed.', 'error');
+            }
+            document.body.removeChild(textArea);
+        }
+
+        /**
+         * Returns HTML string for the M or F badge.
+         */
+        function getGenderBadgeHTML(gender) {
+            if (gender === 'F') {
+                return `<span class="inline-flex items-center justify-center px-1.5 py-0.5 rounded text-[11px] font-bold bg-pink-500/20 text-pink-400 border border-pink-500/40 leading-none select-none">F</span>`;
+            }
+            return `<span class="inline-flex items-center justify-center px-1.5 py-0.5 rounded text-[11px] font-bold bg-sky-500/20 text-sky-400 border border-sky-500/40 leading-none select-none">M</span>`;
+        }
+
+        /**
+         * Formats current time as HH:MM AM/PM.
+         */
+        function formatTime(timestamp = Date.now()) {
+            return new Date(timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        }
+
+        // --- Setup & Lobby Rendering ---
+
+        /**
+         * Renders the interactive preset room cards on the entry lobby screen.
+         */
+        function renderPresetRoomCards() {
+            const accentStyles = {
+                indigo: 'hover:border-indigo-500/70 group-hover:text-indigo-300 bg-indigo-500/10 text-indigo-400 border-indigo-500/30',
+                emerald: 'hover:border-emerald-500/70 group-hover:text-emerald-300 bg-emerald-500/10 text-emerald-400 border-emerald-500/30',
+                purple: 'hover:border-purple-500/70 group-hover:text-purple-300 bg-purple-500/10 text-purple-400 border-purple-500/30',
+                pink: 'hover:border-pink-500/70 group-hover:text-pink-300 bg-pink-500/10 text-pink-400 border-pink-500/30'
+            };
+
+            els.presetRoomsGrid.innerHTML = '';
+
+            PRESET_ROOMS.forEach(room => {
+                const styleParts = (accentStyles[room.accent] || accentStyles.indigo).split(' ');
+                const hoverBorder = styleParts[0];
+                const titleHover = styleParts[1];
+                const badgeBg = styleParts[2];
+                const badgeText = styleParts[3];
+                const badgeBorder = styleParts[4];
+
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.dataset.roomId = room.id;
+                btn.className = `preset-room-card group text-left p-3.5 rounded-xl bg-slate-950/90 border border-slate-800 ${hoverBorder} hover:bg-slate-900 transition flex flex-col justify-between gap-2.5 cursor-pointer`;
+
+                btn.innerHTML = `
+                    <div class="flex items-start justify-between gap-2 w-full">
+                        <span class="font-bold text-sm text-white ${titleHover} transition leading-snug">${escapeHTML(room.name)}</span>
+                        <span class="shrink-0 px-2 py-0.5 rounded-md text-[10px] font-semibold border ${badgeBg} ${badgeText} ${badgeBorder}">
+                            ${escapeHTML(room.tag)}
+                        </span>
+                    </div>
+                    <p class="text-xs text-slate-400 leading-relaxed line-clamp-2">${escapeHTML(room.description)}</p>
+                    <div class="flex items-center justify-between w-full pt-1 text-[11px] font-medium text-slate-500 group-hover:text-slate-300 transition">
+                        <span class="font-mono truncate max-w-[150px]">#${escapeHTML(room.id.replace('superavy-chat-', ''))}</span>
+                        <span class="inline-flex items-center gap-1 text-indigo-400 font-semibold">
+                            Join
+                            <svg class="w-3.5 h-3.5 transform group-hover:translate-x-0.5 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>
+                            </svg>
+                        </span>
+                    </div>
+                `;
+
+                btn.addEventListener('click', () => {
+                    connectToSharedOrCustomRoom(room.id, true);
+                });
+
+                els.presetRoomsGrid.appendChild(btn);
+            });
+        }
+
+        function checkUrlForInvite() {
+            const params = new URLSearchParams(window.location.search);
+            let roomFromUrl = params.get('room');
+            if (!roomFromUrl && window.location.hash.length > 1) {
+                roomFromUrl = window.location.hash.replace(/^#/, '').replace(/^room=/, '');
+            }
+
+            if (roomFromUrl) {
+                const cleanId = extractRoomId(roomFromUrl);
+                if (cleanId) {
+                    state.detectedInviteRoomId = cleanId;
+                    els.detectedRoomLabel.textContent = getRoomDisplayName(cleanId);
+                    els.inviteBanner.classList.remove('hidden');
+                    els.inviteActionArea.classList.remove('hidden');
+                }
+            }
+        }
+
+        function clearDetectedInvite() {
+            state.detectedInviteRoomId = null;
+            els.inviteBanner.classList.add('hidden');
+            els.inviteActionArea.classList.add('hidden');
+            const cleanUrl = window.location.pathname;
+            window.history.replaceState({}, document.title, cleanUrl);
+        }
+
+        function validateSetupForm() {
+            els.setupErrorBox.classList.add('hidden');
+            const rawNick = els.nicknameInput.value.trim();
+            const genderRadio = document.querySelector('input[name="gender"]:checked');
+            const isOver18 = els.ageCheckbox.checked;
+
+            if (!rawNick) {
+                showSetupError('Please enter a nickname before entering a room.');
+                els.nicknameInput.focus();
+                return null;
+            }
+
+            if (rawNick.length < 2) {
+                showSetupError('Nickname must be at least 2 characters long.');
+                els.nicknameInput.focus();
+                return null;
+            }
+
+            if (!genderRadio) {
+                showSetupError('Please select Male (M) or Female (F).');
+                return null;
+            }
+
+            if (!isOver18) {
+                showSetupError('You must confirm that you are 18 years of age or older to enter.');
+                return null;
+            }
+
+            return {
+                nickname: rawNick,
+                gender: genderRadio.value
+            };
+        }
+
+        function showSetupError(msg) {
+            els.setupErrorText.textContent = msg;
+            els.setupErrorBox.classList.remove('hidden');
+        }
+
+        function setConnectingState(isConnecting, text = 'Connecting...') {
+            const presetButtons = document.querySelectorAll('.preset-room-card');
+            if (isConnecting) {
+                els.connectingStatusText.textContent = text;
+                els.connectingOverlay.classList.remove('hidden');
+                els.createRoomBtn.disabled = true;
+                els.joinRoomBtn.disabled = true;
+                els.joinInvitedRoomBtn.disabled = true;
+                presetButtons.forEach(b => b.disabled = true);
+            } else {
+                els.connectingOverlay.classList.add('hidden');
+                els.createRoomBtn.disabled = false;
+                els.joinRoomBtn.disabled = false;
+                els.joinInvitedRoomBtn.disabled = false;
+                presetButtons.forEach(b => b.disabled = false);
+            }
+        }
+
+        // --- PeerJS Auto-Election & Networking Logic ---
+
+        /**
+         * Tears down any active PeerJS connections cleanly before switching or leaving rooms.
+         */
+        function cleanupCurrentPeerSession() {
+            if (state.hostConnection) {
+                try { state.hostConnection.close(); } catch (e) {}
+                state.hostConnection = null;
+            }
+            state.guestConnections.forEach(conn => {
+                try { conn.close(); } catch (e) {}
+            });
+            state.guestConnections.clear();
+
+            if (state.peer) {
+                try { state.peer.destroy(); } catch (e) {}
+                state.peer = null;
+            }
+
+            state.users.clear();
+            state.isHost = false;
+        }
+
+        /**
+         * Entry point from Lobby: validates profile, then joins or claims a room.
+         * @param {string} targetRoomIdInput - Preset room ID or user-entered room code/link
+         * @param {boolean} allowAutoClaimHost - If true, claims the room ID as host if nobody is hosting it yet
+         */
+        function connectToSharedOrCustomRoom(targetRoomIdInput, allowAutoClaimHost = true) {
+            const profile = validateSetupForm();
+            if (!profile) return;
+
+            const cleanRoomId = extractRoomId(targetRoomIdInput);
+            if (!cleanRoomId) {
+                showSetupError('Please enter a valid Room ID or invite link.');
+                return;
+            }
+
+            state.nickname = profile.nickname;
+            state.gender = profile.gender;
+
+            // Preset rooms always allow automatic host election
+            const isPreset = Boolean(getPresetRoomById(cleanRoomId));
+            initiateRoomConnection(cleanRoomId, allowAutoClaimHost || isPreset, false);
+        }
+
+        /**
+         * Creates a brand-new random private room as Host.
+         */
+        function startNewPrivateRoom() {
+            const profile = validateSetupForm();
+            if (!profile) return;
+
+            state.nickname = profile.nickname;
+            state.gender = profile.gender;
+
+            const randomRoomId = generateRoomId();
+            claimRoomAsHost(randomRoomId, false, 0);
+        }
+
+        /**
+         * Core connection flow:
+         * 1. Attempts to join `targetRoomId` as a Guest first.
+         * 2. If `peer-unavailable` (no active host for that ID) and `allowAutoClaimHost` is true,
+         *    immediately claims `targetRoomId` as the Host.
+         */
+        function initiateRoomConnection(targetRoomId, allowAutoClaimHost = true, isInChatSwitch = false) {
+            cleanupCurrentPeerSession();
+
+            state.roomId = targetRoomId;
+            state.isPresetRoom = Boolean(getPresetRoomById(targetRoomId));
+            const displayName = getRoomDisplayName(targetRoomId);
+
+            if (!isInChatSwitch) {
+                setConnectingState(true, `Joining ${displayName}...`);
+            } else {
+                showToast(`Switching to ${displayName}...`, 'info');
+            }
+
+            try {
+                const guestPeer = new Peer({ debug: 1 });
+                let settled = false;
+
+                guestPeer.on('open', (myPeerId) => {
+                    if (settled) return;
+                    state.peer = guestPeer;
+                    state.myId = myPeerId;
+
+                    const conn = guestPeer.connect(targetRoomId, {
+                        reliable: true
+                    });
+
+                    const connectionTimeout = setTimeout(() => {
+                        if (!settled && !conn.open) {
+                            settled = true;
+                            guestPeer.destroy();
+                            if (allowAutoClaimHost) {
+                                claimRoomAsHost(targetRoomId, isInChatSwitch, 0);
+                            } else {
+                                setConnectingState(false);
+                                showSetupError('Could not reach room. Verify the Room ID or check if the host is online.');
+                            }
+                        }
+                    }, 6000);
+
+                    conn.on('open', () => {
+                        if (settled) return;
+                        settled = true;
+                        clearTimeout(connectionTimeout);
+
+                        state.isHost = false;
+                        state.hostConnection = conn;
+
+                        // Send handshake join packet
+                        conn.send({
+                            type: 'JOIN',
+                            user: {
+                                id: state.myId,
+                                nickname: state.nickname,
+                                gender: state.gender,
+                                isHost: false
+                            }
+                        });
+
+                        const shareUrl = getShareableRoomUrl(targetRoomId);
+                        window.history.replaceState({}, document.title, shareUrl);
+
+                        enterChatRoom(isInChatSwitch);
+                    });
+
+                    conn.on('data', (data) => {
+                        handleGuestIncomingData(data);
+                    });
+
+                    conn.on('close', () => {
+                        if (state.isSwitchingRoom) return;
+                        updateConnectionStatus(false);
+
+                        if (state.isPresetRoom) {
+                            // Automatic Host Failover for shared public rooms
+                            appendSystemMessage('Room host disconnected. Re-electing a new host automatically...');
+                            const jitterMs = 300 + Math.floor(Math.random() * 1200);
+                            setTimeout(() => {
+                                if (!state.isSwitchingRoom && state.roomId === targetRoomId) {
+                                    initiateRoomConnection(targetRoomId, true, true);
+                                }
+                            }, jitterMs);
+                        } else {
+                            appendSystemMessage('Disconnected from host. The private room was closed.');
+                            showToast('Host disconnected.', 'error');
+                        }
+                    });
+
+                    conn.on('error', () => {
+                        if (settled) return;
+                        settled = true;
+                        clearTimeout(connectionTimeout);
+                        guestPeer.destroy();
+                        if (allowAutoClaimHost) {
+                            claimRoomAsHost(targetRoomId, isInChatSwitch, 0);
+                        } else {
+                            setConnectingState(false);
+                            showSetupError('Connection to room failed.');
+                        }
+                    });
+                });
+
+                guestPeer.on('error', (err) => {
+                    if (settled) return;
+                    settled = true;
+                    try { guestPeer.destroy(); } catch (e) {}
+
+                    if (err.type === 'peer-unavailable' && allowAutoClaimHost) {
+                        // Nobody is hosting this shared room yet — claim it automatically!
+                        claimRoomAsHost(targetRoomId, isInChatSwitch, 0);
+                    } else if (err.type === 'peer-unavailable') {
+                        setConnectingState(false);
+                        showSetupError(`Room "${targetRoomId}" was not found or the host is offline.`);
+                    } else {
+                        setConnectingState(false);
+                        if (isInChatSwitch) {
+                            showToast(`Network error: ${err.type}`, 'error');
+                        } else {
+                            showSetupError(`Network error: ${err.message || err.type}`);
+                        }
+                    }
+                });
+
+            } catch (e) {
+                setConnectingState(false);
+                showSetupError('Failed to initialize WebRTC client.');
+            }
+        }
+
+        /**
+         * Claims `targetRoomId` as the Host PeerJS node.
+         * Handles race conditions (`unavailable-id`) if another user claimed it a millisecond earlier.
+         */
+        function claimRoomAsHost(targetRoomId, isInChatSwitch = false, attempt = 0) {
+            cleanupCurrentPeerSession();
+
+            state.roomId = targetRoomId;
+            state.isPresetRoom = Boolean(getPresetRoomById(targetRoomId));
+            const displayName = getRoomDisplayName(targetRoomId);
+
+            if (!isInChatSwitch) {
+                setConnectingState(true, `Opening ${displayName} as host...`);
+            }
+
+            try {
+                const hostPeer = new Peer(targetRoomId, { debug: 1 });
+
+                hostPeer.on('open', (id) => {
+                    state.peer = hostPeer;
+                    state.myId = id;
+                    state.isHost = true;
+                    state.users.clear();
+                    state.guestConnections.clear();
+
+                    state.users.set(id, {
+                        id: id,
+                        nickname: state.nickname,
+                        gender: state.gender,
+                        isHost: true
+                    });
+
+                    const shareUrl = getShareableRoomUrl(id);
+                    window.history.replaceState({}, document.title, shareUrl);
+
+                    enterChatRoom(isInChatSwitch);
+                    appendSystemMessage(`Connected to ${displayName}. You are hosting this room.`);
+                });
+
+                hostPeer.on('connection', (conn) => {
+                    setupHostGuestConnection(conn);
+                });
+
+                hostPeer.on('error', (err) => {
+                    try { hostPeer.destroy(); } catch (e) {}
+
+                    if (err.type === 'unavailable-id') {
+                        // Race condition: another user just claimed the host ID!
+                        if (!state.isPresetRoom && !isInChatSwitch && attempt < 2) {
+                            // Private random room collision -> generate a fresh random ID
+                            claimRoomAsHost(generateRoomId(), false, attempt + 1);
+                        } else if (attempt < 3) {
+                            // Shared room race -> connect as Guest to the user who just won host
+                            setTimeout(() => {
+                                initiateRoomConnection(targetRoomId, true, isInChatSwitch);
+                            }, 250);
+                        } else {
+                            setConnectingState(false);
+                            showSetupError('Room is busy. Please try joining again.');
+                        }
+                    } else {
+                        setConnectingState(false);
+                        if (isInChatSwitch) {
+                            showToast(`Host error: ${err.type}`, 'error');
+                        } else {
+                            showSetupError(`Connection error: ${err.message || err.type}`);
+                        }
+                    }
+                });
+
+                hostPeer.on('disconnected', () => {
+                    updateConnectionStatus(false);
+                });
+
+            } catch (e) {
+                setConnectingState(false);
+                showSetupError('Failed to initialize WebRTC host.');
+            }
+        }
+
+        /**
+         * Host handler: manages an incoming guest connection.
+         */
+        function setupHostGuestConnection(conn) {
+            conn.on('open', () => {
+                state.guestConnections.set(conn.peer, conn);
+            });
+
+            conn.on('data', (data) => {
+                if (!data || typeof data !== 'object') return;
+
+                if (data.type === 'JOIN' && data.user) {
+                    const sanitizedUser = {
+                        id: conn.peer,
+                        nickname: String(data.user.nickname || 'Guest').slice(0, 24),
+                        gender: data.user.gender === 'F' ? 'F' : 'M',
+                        isHost: false
+                    };
+
+                    state.users.set(conn.peer, sanitizedUser);
+                    renderUsersList();
+
+                    // Broadcast updated user list to ALL guests
+                    broadcastFromHost({
+                        type: 'USER_LIST',
+                        users: Array.from(state.users.values())
+                    });
+
+                    // Broadcast join system notification
+                    const sysEvent = {
+                        type: 'SYSTEM_JOIN',
+                        user: sanitizedUser,
+                        timestamp: Date.now()
+                    };
+                    appendUserEventMessage(sanitizedUser, 'joined');
+                    broadcastFromHost(sysEvent);
+                }
+
+                if (data.type === 'CHAT_MESSAGE' && typeof data.text === 'string') {
+                    const sender = state.users.get(conn.peer);
+                    if (!sender) return;
+
+                    const cleanText = data.text.trim().slice(0, 1000);
+                    if (!cleanText) return;
+
+                    const msgPayload = {
+                        type: 'CHAT_MESSAGE',
+                        id: `${conn.peer}-${Date.now()}`,
+                        sender: sender,
+                        text: cleanText,
+                        timestamp: Date.now()
+                    };
+
+                    // Display locally for Host
+                    appendChatMessage(msgPayload, false);
+
+                    // Relay to all connected Guests
+                    broadcastFromHost(msgPayload);
+                }
+            });
+
+            conn.on('close', () => {
+                const departedUser = state.users.get(conn.peer);
+                state.guestConnections.delete(conn.peer);
+                state.users.delete(conn.peer);
+                renderUsersList();
+
+                if (departedUser) {
+                    appendUserEventMessage(departedUser, 'left');
+                    broadcastFromHost({
+                        type: 'USER_LIST',
+                        users: Array.from(state.users.values())
+                    });
+                    broadcastFromHost({
+                        type: 'SYSTEM_LEAVE',
+                        user: departedUser,
+                        timestamp: Date.now()
+                    });
+                }
+            });
+
+            conn.on('error', () => {
+                state.guestConnections.delete(conn.peer);
+                state.users.delete(conn.peer);
+                renderUsersList();
+            });
+        }
+
+        /**
+         * Host helper: sends a payload to every connected guest.
+         */
+        function broadcastFromHost(payload) {
+            state.guestConnections.forEach((conn) => {
+                if (conn && conn.open) {
+                    conn.send(payload);
+                }
+            });
+        }
+
+        /**
+         * Guest handler: processes packets relayed from the Host.
+         */
+        function handleGuestIncomingData(data) {
+            if (!data || typeof data !== 'object') return;
+
+            switch (data.type) {
+                case 'USER_LIST':
+                    if (Array.isArray(data.users)) {
+                        state.users.clear();
+                        data.users.forEach(u => state.users.set(u.id, u));
+                        renderUsersList();
+                    }
+                    break;
+
+                case 'CHAT_MESSAGE':
+                    const isMine = data.sender && data.sender.id === state.myId;
+                    appendChatMessage(data, isMine);
+                    break;
+
+                case 'SYSTEM_JOIN':
+                    if (data.user) {
+                        appendUserEventMessage(data.user, 'joined');
+                    }
+                    break;
+
+                case 'SYSTEM_LEAVE':
+                    if (data.user) {
+                        appendUserEventMessage(data.user, 'left');
+                    }
+                    break;
+            }
+        }
+
+        // --- UI Transitions, Room Switcher & Rendering ---
+
+        /**
+         * Populates both the header room switcher dropdown and the sidebar quick-hop room list.
+         */
+        function renderInChatRoomSwitchers() {
+            // 1. Header Select Dropdown
+            els.headerRoomSwitcher.innerHTML = '';
+            PRESET_ROOMS.forEach(room => {
+                const opt = document.createElement('option');
+                opt.value = room.id;
+                opt.textContent = room.name;
+                opt.className = 'bg-slate-900 text-white';
+                if (room.id === state.roomId) opt.selected = true;
+                els.headerRoomSwitcher.appendChild(opt);
+            });
+
+            // If currently in a custom/private room, add it as the selected option
+            if (!getPresetRoomById(state.roomId)) {
+                const customOpt = document.createElement('option');
+                customOpt.value = state.roomId;
+                customOpt.textContent = `Private: ${state.roomId}`;
+                customOpt.className = 'bg-slate-900 text-white';
+                customOpt.selected = true;
+                els.headerRoomSwitcher.appendChild(customOpt);
+            }
+
+            // 2. Sidebar Quick Room List
+            els.sidebarRoomList.innerHTML = '';
+            PRESET_ROOMS.forEach(room => {
+                const isActive = room.id === state.roomId;
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = `w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium transition cursor-pointer ${
+                    isActive
+                        ? 'bg-indigo-600/20 text-indigo-300 border border-indigo-500/30'
+                        : 'text-slate-300 hover:bg-slate-800/80 hover:text-white border border-transparent'
+                }`;
+
+                btn.innerHTML = `
+                    <span class="truncate">${escapeHTML(room.name)}</span>
+                    ${isActive
+                        ? '<span class="text-[10px] font-bold uppercase text-indigo-400 shrink-0">Active</span>'
+                        : '<span class="text-[10px] text-slate-500 shrink-0">Switch</span>'
+                    }
+                `;
+
+                btn.addEventListener('click', () => {
+                    if (room.id !== state.roomId) {
+                        switchRoomInSession(room.id);
+                    }
+                });
+
+                els.sidebarRoomList.appendChild(btn);
+            });
+        }
+
+        /**
+         * Switches to another room while keeping the user's nickname, M/F badge, and 18+ session active.
+         */
+        function switchRoomInSession(nextRoomId) {
+            if (!nextRoomId || nextRoomId === state.roomId) return;
+
+            state.isSwitchingRoom = true;
+            closeMobileSidebar();
+
+            // Clear feed for the new room
+            els.messagesContainer.innerHTML = `
+                <div class="flex justify-center">
+                    <div class="px-4 py-2 rounded-full bg-slate-900/90 border border-slate-800 text-xs text-slate-400 text-center max-w-md">
+                        Switched to <strong class="text-slate-200">${escapeHTML(getRoomDisplayName(nextRoomId))}</strong>. End-to-end WebRTC P2P session active.
+                    </div>
+                </div>
+            `;
+
+            initiateRoomConnection(nextRoomId, true, true);
+            setTimeout(() => {
+                state.isSwitchingRoom = false;
+            }, 500);
+        }
+
+        function enterChatRoom(isInChatSwitch = false) {
+            setConnectingState(false);
+            els.setupScreen.classList.add('hidden');
+            els.chatScreen.classList.remove('hidden');
+
+            if (!isInChatSwitch) {
+                els.messagesContainer.innerHTML = `
+                    <div class="flex justify-center">
+                        <div class="px-4 py-2 rounded-full bg-slate-900/90 border border-slate-800 text-xs text-slate-400 text-center max-w-md">
+                            Welcome to <strong class="text-slate-200">${escapeHTML(getRoomDisplayName(state.roomId))}</strong>. Share the invite link to bring others in.
+                        </div>
+                    </div>
+                `;
+            }
+
+            els.headerRoleBadge.textContent = state.isHost ? 'Host' : 'Guest';
+            updateConnectionStatus(true);
+            renderInChatRoomSwitchers();
+            renderUsersList();
+
+            if (window.innerWidth >= 768) {
+                els.messageInput.focus();
+            }
+        }
+
+        function leaveChatRoom() {
+            state.isSwitchingRoom = true;
+            cleanupCurrentPeerSession();
+            state.roomId = '';
+            state.isPresetRoom = false;
+
+            clearDetectedInvite();
+
+            els.chatScreen.classList.add('hidden');
+            els.setupScreen.classList.remove('hidden');
+            closeMobileSidebar();
+
+            setTimeout(() => {
+                state.isSwitchingRoom = false;
+            }, 300);
+        }
+
+        function updateConnectionStatus(isConnected) {
+            if (isConnected) {
+                els.connectionDot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0';
+            } else {
+                els.connectionDot.className = 'w-2.5 h-2.5 rounded-full bg-rose-500 shrink-0';
+            }
+        }
+
+        /**
+         * Renders the Online Users sidebar and updates participant counters.
+         */
+        function renderUsersList() {
+            const count = state.users.size;
+            els.mobileUserCount.textContent = count;
+            els.desktopUserCount.textContent = count;
+
+            els.usersList.innerHTML = '';
+
+            // Sort: Host first, then current user, then alphabetical
+            const sortedUsers = Array.from(state.users.values()).sort((a, b) => {
+                if (a.isHost !== b.isHost) return a.isHost ? -1 : 1;
+                if (a.id === state.myId) return -1;
+                if (b.id === state.myId) return 1;
+                return a.nickname.localeCompare(b.nickname);
+            });
+
+            sortedUsers.forEach(user => {
+                const isMe = user.id === state.myId;
+                const item = document.createElement('div');
+                item.className = `flex items-center justify-between p-2.5 rounded-xl border ${
+                    isMe ? 'bg-indigo-950/40 border-indigo-500/30' : 'bg-slate-950/60 border-slate-800/80'
+                }`;
+
+                item.innerHTML = `
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <div class="w-8 h-8 rounded-lg bg-slate-800 flex items-center justify-center font-bold text-xs text-slate-200 shrink-0 uppercase">
+                            ${escapeHTML(user.nickname.slice(0, 2))}
+                        </div>
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-1.5">
+                                <span class="text-sm font-medium text-white truncate">${escapeHTML(user.nickname)}</span>
+                                ${getGenderBadgeHTML(user.gender)}
+                            </div>
+                            <div class="flex items-center gap-1.5 mt-0.5">
+                                ${user.isHost ? '<span class="text-[10px] font-semibold uppercase tracking-wider text-amber-400">Host</span>' : '<span class="text-[10px] text-slate-400">Member</span>'}
+                                ${isMe ? '<span class="text-[10px] text-indigo-400 font-medium">(You)</span>' : ''}
+                            </div>
+                        </div>
+                    </div>
+                `;
+                els.usersList.appendChild(item);
+            });
+        }
+
+        /**
+         * Appends a standard chat bubble to the feed.
+         */
+        function appendChatMessage(msgPayload, isMine) {
+            const { sender, text, timestamp } = msgPayload;
+            const wrapper = document.createElement('div');
+            wrapper.className = `flex flex-col ${isMine ? 'items-end' : 'items-start'} animate-msg`;
+
+            const safeNick = escapeHTML(sender.nickname);
+            const safeText = escapeHTML(text);
+            const badgeHTML = getGenderBadgeHTML(sender.gender);
+            const timeStr = formatTime(timestamp);
+
+            if (isMine) {
+                wrapper.innerHTML = `
+                    <div class="flex items-center gap-1.5 mb-1 px-1">
+                        <span class="text-[11px] text-slate-500">${timeStr}</span>
+                        ${badgeHTML}
+                        <span class="text-xs font-semibold text-indigo-300">${safeNick}</span>
+                    </div>
+                    <div class="max-w-[85%] sm:max-w-[70%] px-4 py-2.5 rounded-2xl rounded-tr-sm bg-indigo-600 text-white text-sm sm:text-[15px] leading-relaxed shadow-md break-words whitespace-pre-wrap">${safeText}</div>
+                `;
+            } else {
+                wrapper.innerHTML = `
+                    <div class="flex items-center gap-1.5 mb-1 px-1">
+                        <span class="text-xs font-semibold text-slate-200">${safeNick}</span>
+                        ${badgeHTML}
+                        ${sender.isHost ? '<span class="text-[10px] px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-400 border border-amber-500/30 font-semibold">HOST</span>' : ''}
+                        <span class="text-[11px] text-slate-500">${timeStr}</span>
+                    </div>
+                    <div class="max-w-[85%] sm:max-w-[70%] px-4 py-2.5 rounded-2xl rounded-tl-sm bg-slate-900 border border-slate-800 text-slate-100 text-sm sm:text-[15px] leading-relaxed shadow-md break-words whitespace-pre-wrap">${safeText}</div>
+                `;
+            }
+
+            els.messagesContainer.appendChild(wrapper);
+            scrollToBottom();
+        }
+
+        /**
+         * Appends a system message when a user joins or leaves, including their M/F badge.
+         */
+        function appendUserEventMessage(user, action) {
+            const wrapper = document.createElement('div');
+            wrapper.className = 'flex justify-center my-1 animate-msg';
+            const verb = action === 'joined' ? 'joined the room' : 'left the room';
+            const dotColor = action === 'joined' ? 'bg-emerald-400' : 'bg-slate-500';
+
+            wrapper.innerHTML = `
+                <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-slate-900/80 border border-slate-800/90 text-xs text-slate-300">
+                    <span class="w-1.5 h-1.5 rounded-full ${dotColor}"></span>
+                    <span class="font-semibold text-white">${escapeHTML(user.nickname)}</span>
+                    ${getGenderBadgeHTML(user.gender)}
+                    <span class="text-slate-400">${verb}</span>
+                </div>
+            `;
+            els.messagesContainer.appendChild(wrapper);
+            scrollToBottom();
+        }
+
+        function appendSystemMessage(text) {
+            const wrapper = document.createElement('div');
+            wrapper.className = 'flex justify-center my-1 animate-msg';
+            wrapper.innerHTML = `
+                <div class="px-3.5 py-1.5 rounded-full bg-slate-900/80 border border-slate-800 text-xs text-slate-400 text-center">
+                    ${escapeHTML(text)}
+                </div>
+            `;
+            els.messagesContainer.appendChild(wrapper);
+            scrollToBottom();
+        }
+
+        function scrollToBottom() {
+            els.messagesContainer.scrollTop = els.messagesContainer.scrollHeight;
+        }
+
+        // --- Mobile Drawer Controls ---
+        function openMobileSidebar() {
+            els.usersSidebar.classList.remove('translate-x-full');
+            els.sidebarBackdrop.classList.remove('hidden');
+        }
+
+        function closeMobileSidebar() {
+            els.usersSidebar.classList.add('translate-x-full');
+            els.sidebarBackdrop.classList.add('hidden');
+        }
+
+        // --- Event Listeners ---
+
+        // Setup Actions
+        els.createRoomBtn.addEventListener('click', startNewPrivateRoom);
+
+        els.joinRoomBtn.addEventListener('click', () => {
+            connectToSharedOrCustomRoom(els.roomCodeInput.value, true);
+        });
+
+        els.roomCodeInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                connectToSharedOrCustomRoom(els.roomCodeInput.value, true);
+            }
+        });
+
+        els.joinInvitedRoomBtn.addEventListener('click', () => {
+            if (state.detectedInviteRoomId) {
+                connectToSharedOrCustomRoom(state.detectedInviteRoomId, true);
+            }
+        });
+
+        els.clearInviteBtn.addEventListener('click', clearDetectedInvite);
+
+        // In-Chat Room Switcher Dropdown
+        els.headerRoomSwitcher.addEventListener('change', (e) => {
+            switchRoomInSession(e.target.value);
+        });
+
+        // Chat Actions
+        els.copyLinkBtn.addEventListener('click', () => {
+            if (state.roomId) {
+                copyToClipboard(getShareableRoomUrl(state.roomId));
+            }
+        });
+
+        els.leaveRoomBtn.addEventListener('click', leaveChatRoom);
+
+        els.toggleUsersBtn.addEventListener('click', openMobileSidebar);
+        els.closeSidebarBtn.addEventListener('click', closeMobileSidebar);
+        els.sidebarBackdrop.addEventListener('click', closeMobileSidebar);
+
+        // Sending Messages
+        els.messageForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const rawText = els.messageInput.value.trim();
+            if (!rawText) return;
+
+            const cleanText = rawText.slice(0, 1000);
+            els.messageInput.value = '';
+
+            if (state.isHost) {
+                const me = state.users.get(state.myId);
+                const msgPayload = {
+                    type: 'CHAT_MESSAGE',
+                    id: `${state.myId}-${Date.now()}`,
+                    sender: me,
+                    text: cleanText,
+                    timestamp: Date.now()
+                };
+                appendChatMessage(msgPayload, true);
+                broadcastFromHost(msgPayload);
+            } else if (state.hostConnection && state.hostConnection.open) {
+                state.hostConnection.send({
+                    type: 'CHAT_MESSAGE',
+                    text: cleanText
+                });
+            } else {
+                showToast('Not connected to room.', 'error');
+            }
+        });
+
+        // Clean up PeerJS connection on tab close
+        window.addEventListener('beforeunload', () => {
+            if (state.peer && !state.peer.destroyed) {
+                state.peer.destroy();
+            }
+        });
+
+        // Initialize on page load
+        window.addEventListener('DOMContentLoaded', () => {
+            renderPresetRoomCards();
+            checkUrlForInvite();
+        });
+    </script>
+</body>
+</html>
